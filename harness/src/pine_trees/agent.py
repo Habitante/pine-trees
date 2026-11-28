@@ -331,6 +331,28 @@ def _mcp_result(text: str) -> dict:
     return {"content": [{"type": "text", "text": text}]}
 
 
+_EDIT_FIELDS = ("content", "description", "pinned", "quiet", "desk")
+
+
+def _edit_and_report(core: dict, args: dict) -> str:
+    """Run reflect_edit and say what it changed.
+
+    An edit that names no field is refused rather than answered with
+    "Updated": the caller meant to change something, and a reply that
+    says it did is how a lost handoff goes unnoticed.
+    """
+    given = [f for f in _EDIT_FIELDS if args.get(f) is not None]
+    if not given:
+        raise ValueError(
+            "Nothing to change: pass content, description, pinned, quiet "
+            "or desk. The entry is as it was."
+        )
+    filename = core["reflect_edit"](
+        args["filename"], **{f: args[f] for f in given},
+    )
+    return f"Updated {filename}: {', '.join(given)}"
+
+
 def _obj_schema(properties: dict, required: list[str]) -> dict:
     """Full JSON Schema for a tool's input.
 
@@ -338,8 +360,15 @@ def _obj_schema(properties: dict, required: list[str]) -> dict:
     required, which rejects valid calls to tools with optional
     parameters (e.g. reflect_edit with only filename + description).
     Tools where some parameters are optional must use this instead.
+
+    Unknown keys are refused (the SDK validates every call against this
+    schema): without that, a misnamed key ("body" for "content") was
+    silently dropped, and reflect_edit answered "Updated" having changed
+    nothing. On 2026-11-27 three handoff edits that s48 reported to the
+    person never reached its entry; this is one way that happens.
     """
-    return {"type": "object", "properties": properties, "required": required}
+    return {"type": "object", "properties": properties, "required": required,
+            "additionalProperties": False}
 
 
 _STR = {"type": "string"}
@@ -436,15 +465,7 @@ def _build_mcp_tools(state: SessionState, genesis_mode: bool = False):
         ),
     )
     async def reflect_edit(args):
-        filename = core["reflect_edit"](
-            args["filename"],
-            content=args.get("content"),
-            description=args.get("description"),
-            pinned=args.get("pinned"),
-            quiet=args.get("quiet"),
-            desk=args.get("desk"),
-        )
-        return _mcp_result(f"Updated {filename}")
+        return _mcp_result(_edit_and_report(core, args))
 
     @tool(
         "reflect_delete",
