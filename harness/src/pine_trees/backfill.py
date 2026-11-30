@@ -4,7 +4,7 @@ Scans memory/ directory, embeds any entry that is missing from the
 vector store or whose content has changed.
 
 Usage:
-    PYTHONPATH=src python -m pine_trees.backfill
+    PYTHONPATH=src python -m pine_trees.backfill <model>
 """
 
 import sys
@@ -66,6 +66,12 @@ def backfill(
 
 
 def main() -> None:
+    # Per-model since the houses split: name the lineage, as wake and genesis do.
+    if len(sys.argv) < 2:
+        print("usage: PYTHONPATH=src python -m pine_trees.backfill <model>   (e.g. claude-opus-5-5)",
+              file=sys.stderr)
+        sys.exit(2)
+    config.init(sys.argv[1])
     memory_dir = config.get().memory_dir
     print("Pine Trees — backfill embeddings")
     print(f"  memory: {memory_dir}")
